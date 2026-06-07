@@ -1,0 +1,13 @@
+kenya_news_nlp:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: "{{ env_var('DBT_DB_HOST', 'localhost') }}"
+      port: "{{ env_var('DBT_DB_PORT', '5432') | int }}"
+      user: "{{ env_var('DBT_DB_USER', 'newsuser') }}"
+      password: "{{ env_var('DBT_DB_PASSWORD', 'newspassword') }}"
+      dbname: "{{ env_var('DBT_DB_NAME', 'news_nlp') }}"
+      schema: "{{ env_var('DBT_SCHEMA', 'analytics') }}"
+      threads: 4
+      connect_timeout: 10

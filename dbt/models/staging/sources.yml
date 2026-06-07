@@ -1,0 +1,89 @@
+version: 2
+
+sources:
+  - name: public
+    database: news_nlp
+    schema: public
+    description: Raw tables written by the Python ingestion and NLP pipeline
+
+    tables:
+      - name: raw_articles
+        description: Every article fetched from RSS feeds (upserted on URL)
+        columns:
+          - name: id
+            description: Surrogate primary key
+            tests:
+              - unique
+              - not_null
+          - name: source
+            description: News source name (KBC, Capital FM, Nairobi Wire, Kenya News Agency, Kahawa Tungu)
+            tests:
+              - not_null
+              - accepted_values:
+                  values: ["KBC", "Capital FM", "Nairobi Wire", "Kenya News Agency", "Kahawa Tungu"]
+          - name: url
+            description: Canonical article URL — uniqueness enforced by DB
+            tests:
+              - unique
+              - not_null
+          - name: title
+            description: Article headline
+            tests:
+              - not_null
+
+      - name: raw_entities
+        description: Named entities extracted by spaCy NER
+        columns:
+          - name: id
+            tests:
+              - unique
+              - not_null
+          - name: article_id
+            tests:
+              - not_null
+          - name: entity_label
+            tests:
+              - not_null
+              - accepted_values:
+                  values: ["PERSON", "ORG", "GPE", "FAC", "LOC", "NORP"]
+
+      - name: raw_sentiment
+        description: Sentiment scores from HuggingFace classifier
+        columns:
+          - name: id
+            tests:
+              - unique
+              - not_null
+          - name: article_id
+            tests:
+              - not_null
+          - name: label
+            description: Normalised sentiment label
+            tests:
+              - not_null
+              - accepted_values:
+                  values: ["Positive", "Neutral", "Negative"]
+
+      - name: raw_topics
+        description: Zero-shot topic classification scores per article
+        columns:
+          - name: id
+            tests:
+              - unique
+              - not_null
+          - name: article_id
+            tests:
+              - not_null
+          - name: topic
+            tests:
+              - not_null
+              - accepted_values:
+                  values:
+                    - Politics
+                    - Business
+                    - Health
+                    - Technology
+                    - Sports
+                    - Crime
+                    - Environment
+                    - Education

@@ -1,0 +1,132 @@
+version: 2
+
+models:
+  - name: int_article_enriched
+    description: >
+      One row per article enriched with its top sentiment label/score and top topic.
+      Built by joining stg_articles with raw_sentiment and raw_topics.
+    columns:
+      - name: article_id
+        description: Primary key — unique per article
+        tests:
+          - unique
+          - not_null
+      - name: source
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["KBC", "Capital FM", "Nairobi Wire", "Kenya News Agency", "Kahawa Tungu"]
+      - name: url
+        tests:
+          - unique
+          - not_null
+      - name: sentiment_label
+        tests:
+          - accepted_values:
+              values: ["Positive", "Neutral", "Negative"]
+      - name: top_topic
+        tests:
+          - accepted_values:
+              values:
+                - Politics
+                - Business
+                - Health
+                - Technology
+                - Sports
+                - Crime
+                - Environment
+                - Education
+
+  - name: mart_daily_sentiment
+    description: Daily sentiment counts by source and label
+    columns:
+      - name: published_date
+        description: Composite primary key part 1 — date of publication
+        tests:
+          - not_null
+      - name: source
+        description: Composite primary key part 2 — news source
+        tests:
+          - not_null
+      - name: sentiment_label
+        description: Composite primary key part 3 — sentiment label
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["Positive", "Neutral", "Negative"]
+      - name: article_count
+        tests:
+          - not_null
+    tests:
+      - unique:
+          column_name: "published_date || '|' || source || '|' || sentiment_label"
+
+  - name: mart_entity_mentions
+    description: Entity mention frequency and date range
+    columns:
+      - name: entity_text
+        description: Composite primary key part 1 — entity surface form
+        tests:
+          - not_null
+      - name: entity_label
+        description: Composite primary key part 2 — spaCy entity type
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["PERSON", "ORG", "GPE", "FAC", "LOC", "NORP"]
+      - name: mention_count
+        tests:
+          - not_null
+    tests:
+      - unique:
+          column_name: "entity_text || '|' || entity_label"
+
+  - name: mart_topic_distribution
+    description: Topic distribution over last 30 days with daily breakdown
+    columns:
+      - name: topic
+        description: Composite primary key part 1 — topic label
+        tests:
+          - not_null
+          - accepted_values:
+              values:
+                - Politics
+                - Business
+                - Health
+                - Technology
+                - Sports
+                - Crime
+                - Environment
+                - Education
+      - name: published_date
+        description: Composite primary key part 2 — date of publication
+        tests:
+          - not_null
+      - name: article_count
+        tests:
+          - not_null
+    tests:
+      - unique:
+          column_name: "topic || '|' || published_date::text"
+
+  - name: mart_source_stats
+    description: Per-source daily article volume and sentiment aggregates
+    columns:
+      - name: source
+        description: Composite primary key part 1 — news source
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["KBC", "Capital FM", "Nairobi Wire", "Kenya News Agency", "Kahawa Tungu"]
+      - name: published_date
+        description: Composite primary key part 2 — date of publication
+        tests:
+          - not_null
+      - name: total_articles
+        tests:
+          - not_null
+      - name: avg_sentiment_score
+        description: Average sentiment confidence score (0–1)
+    tests:
+      - unique:
+          column_name: "source || '|' || published_date::text"

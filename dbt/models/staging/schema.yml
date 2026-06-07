@@ -1,0 +1,40 @@
+version: 2
+
+models:
+  - name: stg_articles
+    description: Clean staging view of raw_articles with trimmed fields and localised dates
+    columns:
+      - name: article_id
+        description: Primary key from raw_articles
+        tests:
+          - unique
+          - not_null
+      - name: source
+        description: News source name
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["KBC", "Capital FM", "Nairobi Wire", "Kenya News Agency", "Kahawa Tungu"]
+      - name: url
+        tests:
+          - unique
+          - not_null
+      - name: title
+        tests:
+          - not_null
+
+  - name: stg_entities
+    description: Clean staging view of raw_entities filtered to relevant labels
+    columns:
+      - name: entity_id
+        tests:
+          - unique
+          - not_null
+      - name: article_id
+        tests:
+          - not_null
+      - name: entity_label
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["PERSON", "ORG", "GPE", "FAC", "LOC", "NORP"]

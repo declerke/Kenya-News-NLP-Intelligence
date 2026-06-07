@@ -1,0 +1,173 @@
+version: "3.9"
+
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: Dockerfile
+  environment:
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres-airflow/airflow
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__WEBSERVER__SECRET_KEY: supersecretkey123
+    AIRFLOW__CORE__FERNET_KEY: ""
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__SCHEDULER__STANDALONE_DAG_PROCESSOR: "false"
+    # Task SDK execution API — mounted at /execution/ on the api-server (not the log server at 8793)
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: "http://airflow-webserver:8080/execution"
+    # Pinned JWT secret so scheduler (signing) and api-server (validating) use the same key
+    AIRFLOW__API_AUTH__JWT_SECRET: "supersecretkey123"
+    # Application DB connection (for DAG tasks)
+    APP_DB_HOST: postgres-news
+    APP_DB_PORT: 5432
+    APP_DB_NAME: news_nlp
+    APP_DB_USER: newsuser
+    APP_DB_PASSWORD: newspassword
+    # dbt config
+    DBT_DB_HOST: postgres-news
+    DBT_DB_PORT: 5432
+    DBT_DB_NAME: news_nlp
+    DBT_DB_USER: newsuser
+    DBT_DB_PASSWORD: newspassword
+    DBT_SCHEMA: analytics
+    # HuggingFace model cache — persisted in a volume so models download once
+    HF_HOME: /opt/airflow/hf-cache
+    TRANSFORMERS_CACHE: /opt/airflow/hf-cache
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./dbt:/opt/airflow/dbt
+    - ./src:/opt/airflow/src
+    - airflow-logs:/opt/airflow/logs
+    - airflow-plugins:/opt/airflow/plugins
+    - dashboard-cache:/opt/airflow/dashboard_cache
+    - hf-model-cache:/opt/airflow/hf-cache
+  depends_on:
+    postgres-airflow:
+      condition: service_healthy
+  networks:
+    - news-nlp-net
+
+services:
+  # ─── Airflow metadata database ───────────────────────────────────────────────
+  postgres-airflow:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - postgres-airflow-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+    networks:
+      - news-nlp-net
+
+  # ─── Application database (news NLP data) ────────────────────────────────────
+  postgres-news:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: newsuser
+      POSTGRES_PASSWORD: newspassword
+      POSTGRES_DB: news_nlp
+    volumes:
+      - postgres-news-data:/var/lib/postgresql/data
+      - ./init_db.sql:/docker-entrypoint-initdb.d/init_db.sql
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "newsuser", "-d", "news_nlp"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+    networks:
+      - news-nlp-net
+
+  # ─── Airflow init ─────────────────────────────────────────────────────────────
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        airflow db migrate
+        airflow dags reserialize
+        chmod -R 775 /opt/airflow/dashboard_cache
+        chmod -R 775 /opt/airflow/hf-cache
+        airflow users create \
+          --username admin \
+          --firstname Admin \
+          --lastname User \
+          --role Admin \
+          --email admin@example.com \
+          --password admin || true
+    depends_on:
+      postgres-airflow:
+        condition: service_healthy
+    restart: "no"
+
+  # ─── Airflow API server (replaces webserver in Airflow 3.0) ─────────────────
+  airflow-webserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+
+  # ─── Airflow scheduler ───────────────────────────────────────────────────────
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    restart: always
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+
+  # ─── Streamlit dashboard ─────────────────────────────────────────────────────
+  streamlit:
+    build:
+      context: .
+      dockerfile: Dockerfile.streamlit
+    environment:
+      APP_DB_HOST: postgres-news
+      APP_DB_PORT: 5432
+      APP_DB_NAME: news_nlp
+      APP_DB_USER: newsuser
+      APP_DB_PASSWORD: newspassword
+      DASHBOARD_CACHE_DIR: /app/dashboard_cache
+    volumes:
+      - ./app.py:/app/app.py
+      - dashboard-cache:/app/dashboard_cache
+    ports:
+      - "8501:8501"
+    depends_on:
+      postgres-news:
+        condition: service_healthy
+    networks:
+      - news-nlp-net
+    restart: always
+
+networks:
+  news-nlp-net:
+    driver: bridge
+
+volumes:
+  postgres-airflow-data:
+  postgres-news-data:
+  airflow-logs:
+  airflow-plugins:
+  dashboard-cache:
+  hf-model-cache:
